@@ -1,16 +1,19 @@
-# dwg_sorting_script.py
 import os
 import shutil
 import time
 import re
 from collections import defaultdict
 
+from app_config import MAIN_AREA_LOOKUP, SUB_AREA_LOOKUP
+
 RESERVED_NAMES = {'CON', 'PRN', 'AUX', 'NUL', 'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9', 'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9'}
 LATEST_STATUS_SUFFIXES = ('_IFC', '_IFF', 'IFR')
 
 def sanitize_foldername(name):
-    if name.upper() in RESERVED_NAMES: return name + "_"
-    return name
+    clean_name = re.sub(r'[<>:"/\\|?*]', '', name)
+    if clean_name.upper() in RESERVED_NAMES:
+        return clean_name + "_"
+    return clean_name
 
 def shorten_filename(filename):
     basename, extension = os.path.splitext(filename)
@@ -20,7 +23,7 @@ def shorten_filename(filename):
         fallback_match = re.search(r'(.+?_I[A-Z]{2})', basename)
         if fallback_match: short_basename = fallback_match.group(1)
         else: short_basename = basename.split(' ', 1)[0]
-    return short_basename + extension
+    return sanitize_foldername(short_basename) + extension
 
 def parse_drawing_info(filename):
     basename = os.path.splitext(filename)[0]
@@ -40,7 +43,7 @@ def get_revision_sort_key(revision):
     if revision.isdigit(): return (2, int(revision))
     if revision_upper.startswith('L') and revision[1:].isdigit(): return (1, int(revision[1:]))
     return (0, revision_upper)
-    
+
 class ProcessCancelledError(Exception):
     pass
 
@@ -88,10 +91,7 @@ def build_copy_plan_from_paths(filepaths, selected_extensions, selected_discipli
     drawings_map = defaultdict(list)
     selected_disciplines_set = {d.upper() for d in selected_disciplines}
     selected_main_areas_set = {ma.upper() for ma in selected_main_areas}
-    
-    # --- КЛЮЧЕВОЕ ИЗМЕНЕНИЕ: Извлекаем коды из длинных названий подучастков ---
     selected_sub_areas_set = {sa.split(' ')[0] for sa in selected_sub_areas}
-    
     selected_extensions_tuple = tuple(ext.lower() for ext in selected_extensions)
     total_paths = len(filepaths)
     for i, file_path in enumerate(filepaths):
@@ -104,8 +104,8 @@ def build_copy_plan_from_paths(filepaths, selected_extensions, selected_discipli
             file_parts = filename.split('-')
             if len(file_parts) < 3: continue
             if file_parts[0].upper() not in selected_disciplines_set: continue
-            if file_parts[1].upper() not in selected_main_areas_set: continue
-            if file_parts[2] not in selected_sub_areas_set: continue # Сравниваем код с кодом
+            if file_parts[1] not in selected_main_areas_set: continue
+            if file_parts[2] not in selected_sub_areas_set: continue
         except IndexError: continue
         short_filename_with_ext = shorten_filename(filename)
         info = parse_drawing_info(short_filename_with_ext)
@@ -126,44 +126,51 @@ def build_copy_plan_from_paths(filepaths, selected_extensions, selected_discipli
             latest_info = max(eligible_files, key=lambda x: get_revision_sort_key(x['revision']))
             latest_rev_str = latest_info['revision']
         base_info = versions[0]
-        main_area_folder, sub_area_folder, discipline_folder = (sanitize_foldername(base_info['main_area']), 
-                                                                 sanitize_foldername(base_info['sub_area']), 
-                                                                 sanitize_foldername(base_info['discipline']))
+        main_area_folder_name = MAIN_AREA_LOOKUP.get(base_info['main_area'], base_info['main_area'])
+        sub_area_folder_name = SUB_AREA_LOOKUP.get(base_info['main_area'], {}).get(base_info['sub_area'], base_info['sub_area'])
+        discipline_folder_name = base_info['discipline']
+        main_area_folder = sanitize_foldername(main_area_folder_name)
+        sub_area_folder = sanitize_foldername(sub_area_folder_name)
+        discipline_folder = sanitize_foldername(discipline_folder_name)
         base_target_dir = os.path.join(main_area_folder, sub_area_folder, discipline_folder)
         actual_dir = os.path.join(base_target_dir, "Актуальные")
         for version_info in versions:
             is_latest = (version_info['revision'] == latest_rev_str)
-            relative_dest_path = os.path.join(actual_dir, version_info['short_filename']) if is_latest else os.path.join(base_target_dir, version_info['short_filename'])
+            clean_filename = version_info['short_filename']
+            relative_dest_path = os.path.join(actual_dir, clean_filename) if is_latest else os.path.join(base_target_dir, clean_filename)
             copy_plan.append({'source': version_info['original_path'], 'destination': relative_dest_path})
     return copy_plan
 
 def execute_copy_plan(final_dest_dir, copy_plan, cancel_event, log_callback=None, status_callback=None):
-    def log(message, tag="normal"): # Добавили тег по умолчанию
-        if log_callback: log_callback(message, tag)
+    def log(message):
+        if log_callback: log_callback(message)
     def update_status(message):
         if status_callback:
             widget_instance = status_callback.__self__
             if hasattr(widget_instance, 'root'): widget_instance.root.after(0, status_callback, message)
             else: widget_instance.after(0, status_callback, message)
-    log("-" * 50); log("Этап 3: Начинаю физическое копирование файлов...")
-    files_copied = 0; moved_count = 0; total_actions = len(copy_plan)
+    log("-" * 50)
+    log("Этап 3: Начинаю физическое копирование файлов...")
+    files_copied = 0
+    total_files = len(copy_plan)
     for i, task in enumerate(copy_plan):
-        if cancel_event.is_set(): raise ProcessCancelledError("Операция прервана пользователем.")
-        if i % 5 == 0:
-            update_status(f"Этап 3: Выполнение... ({i}/{total_actions})")
+        if cancel_event.is_set(): raise ProcessCancelledError("Копирование прервано пользователем.")
+        if i % 10 == 0:
+            update_status(f"Этап 3: Копирование... ({i}/{total_files})")
+        
         source_path = make_long_path_aware(task['source'])
-        dest_path = make_long_path_aware(os.path.join(final_dest_dir, task['destination']))
+        absolute_dest_path = make_long_path_aware(os.path.join(final_dest_dir, task['destination']))
+        
         try:
-            os.makedirs(os.path.dirname(dest_path), exist_ok=True)
-            if task.get('action') == 'MOVE':
-                shutil.move(source_path, dest_path)
-                moved_count += 1
-                log(f"Устарел: {os.path.basename(task['source'])} перемещен в архив.", "red")
-            else: # По умолчанию 'COPY'
-                if not os.path.exists(dest_path):
-                    shutil.copy2(source_path, dest_path)
-                    copied_count += 1
-                    log(f"Новый: {os.path.basename(task['destination'])}", "green")
+            os.makedirs(os.path.dirname(absolute_dest_path), exist_ok=True)
+            if not os.path.exists(absolute_dest_path):
+                shutil.copy2(source_path, absolute_dest_path)
+                files_copied += 1
+                log(f"Скопирован: {os.path.basename(task['destination'])}")
         except Exception as e:
-            log(f"!!! Ошибка при операции с файлом {os.path.basename(task['source'])}: {e}", "red")
-    log(f"Выполнение плана завершено. Скопировано новых файлов: {copied_count}. Перемещено устаревших: {moved_count}.")
+            log(f"!!! Ошибка при копировании файла !!!")
+            log(f"    Источник: {task['source']}")
+            log(f"    Назначение: {os.path.join(final_dest_dir, task['destination'])}")
+            log(f"    Причина: {e}")
+
+    log(f"Копирование завершено. Скопировано новых файлов: {files_copied}.")

@@ -12,7 +12,7 @@ AREA_DATA = {
         "15 Внутриплощадочные сети водоснабжения и канализации",
         "17 Внутриплощадочные сети пожаротушения",
         "19 Станция компрессии воздуха для CC",
-        "55 Помол и Обжиг Известняка. (Не актуально-Склад хранения известняка и гидроокиси кальция",
+        "55 Помол и Обжиг Известняка",
         "60 Склад для хранения гидроксид кальция (Горный остров)",
         "61 Паротурбинная электростанция",
         "62 Распределительная трансформаторная подстанция на 10 кВ",
@@ -101,3 +101,22 @@ DISCIPLINES = [
 ]
 
 EXTENSIONS = ['.dwg', '.pdf', 'xlsx', '.zip', '.docx']
+
+def _create_lookups():
+    """Создает словари для быстрого поиска полных имен по кодам."""
+    main_area_lookup = {}
+    sub_area_lookup = {} # Будет вложенным: {main_area_code: {sub_area_code: full_name}}
+
+    for main_area_full, sub_areas_full in AREA_DATA.items():
+        main_area_code = main_area_full.split(' ')[0]
+        main_area_lookup[main_area_code] = main_area_full
+        
+        sub_area_lookup[main_area_code] = {}
+        for sub_area_full in sub_areas_full:
+            sub_area_code = sub_area_full.split(' ')[0]
+            sub_area_lookup[main_area_code][sub_area_code] = sub_area_full
+            
+    return main_area_lookup, sub_area_lookup
+
+# Создаем справочники один раз при импорте модуля
+MAIN_AREA_LOOKUP, SUB_AREA_LOOKUP = _create_lookups()
