@@ -133,7 +133,7 @@ def build_copy_plan_from_paths(filepaths, selected_extensions, selected_discipli
         sub_area_folder = sanitize_foldername(sub_area_folder_name)
         discipline_folder = sanitize_foldername(discipline_folder_name)
         base_target_dir = os.path.join(main_area_folder, sub_area_folder, discipline_folder)
-        actual_dir = os.path.join(base_target_dir, "Актуальные")
+        actual_dir = os.path.join(base_target_dir, "Master")
         for version_info in versions:
             is_latest = (version_info['revision'] == latest_rev_str)
             clean_filename = version_info['short_filename']
