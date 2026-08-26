@@ -1,0 +1,13 @@
+# This file is NOT read by the application — it's just a personal scratch
+# note for remembering frequently-used network paths. Copy it to path.txt
+# (already git-ignored) and fill in your own paths; the app itself always
+# asks for the source/target folders through its own dialogs.
+
+target
+C:\Users\<username>\Desktop\Drawings Head
+
+source
+\\<server>\<share>\...\INCOMING
+
+test
+\\<server>\<share>\...\SOME-TEST-SUBFOLDER

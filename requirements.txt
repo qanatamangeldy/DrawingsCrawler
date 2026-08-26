@@ -1,0 +1,5 @@
+# Runtime dependency (GUI image handling)
+Pillow==12.3.0
+
+# Build-time dependency (packaging into a standalone .exe)
+pyinstaller==6.22.2

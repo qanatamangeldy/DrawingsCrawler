@@ -1,3 +1,7 @@
+# Project-specific: local scratch file with real network paths / usernames.
+# Copy path.txt.example to path.txt and fill in your own values.
+path.txt
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
